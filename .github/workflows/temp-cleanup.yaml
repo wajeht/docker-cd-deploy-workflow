@@ -30,6 +30,7 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     permissions:
       deployments: write
+      pull-requests: write
     steps:
       - name: Checkout home-ops
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +70,19 @@ jobs:
             --token "${{ github.token }}" \
             --repo "${{ github.repository }}" \
             --environment "pr-${{ github.event.pull_request.number }}"
+
+      - name: Remove preview labels after merge
+        if: github.event.action == 'closed' && github.event.pull_request.merged == true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = { ...context.repo, issue_number: context.issue.number };
+            const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, issue);
+            for (const { name } of labels) {
+              if (name === 'temp-deploy' || name === 'temp-deploy-with-auth') {
+                await github.rest.issues.removeLabel({ ...issue, name });
+              }
+            }
 
       - name: Cleanup workflow scripts
         if: always()
