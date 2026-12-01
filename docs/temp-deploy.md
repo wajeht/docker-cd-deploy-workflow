@@ -27,6 +27,8 @@ Close PR or remove the last temp deploy label
     -> docker-cd garbage collects the stack
 ```
 
+After cleanup succeeds for a merged PR, the workflow removes its preview labels.
+
 ## Prerequisites
 
 1. Wildcard DNS for `*.jaw.dev`
@@ -118,6 +120,7 @@ jobs:
 ```
 
 Put cleanup in its own workflow so CI deploy jobs cannot cancel it.
+Grant `pull-requests: write` in each cleanup caller when updating its workflow pin.
 
 `.github/workflows/temp-cleanup.yml`:
 
@@ -148,6 +151,7 @@ jobs:
         !contains(github.event.pull_request.labels.*.name, 'temp-deploy-with-auth'))
     permissions:
       deployments: write
+      pull-requests: write
     uses: wajeht/docker-cd-deploy-workflow/.github/workflows/temp-cleanup.yaml@RELEASE_COMMIT
     with:
       app-path: apps/your-app
