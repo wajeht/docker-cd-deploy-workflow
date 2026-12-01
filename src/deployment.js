@@ -6,12 +6,14 @@ import { execFileSync } from 'node:child_process';
 import { AUTH_PATH, previewId, isTinyauthPreview } from './preview.js';
 
 const REGEX_COMMIT_SHA = /^[a-f0-9]{40}$/;
+const REGEX_PR_NUMBER = /^[1-9][0-9]*$/;
 const REGEX_PREVIEW_NAME = /^(.+)-pr-([0-9]+)$/;
 
 const DEPLOYMENT_ACTIONS = Object.freeze({
 	request: requestDeployment,
 	deploy: markDeploymentSuccess,
 	cleanup: cleanupDeployments,
+	'cleanup-labels': cleanupPreviewLabels,
 });
 
 function createGitHubApi(token, repo) {
@@ -268,6 +270,32 @@ async function cleanupDeployments(githubApi, args) {
 	);
 }
 
+async function cleanupPreviewLabels(githubApi, args) {
+	const prNumber = args['pr-number'];
+	if (!REGEX_PR_NUMBER.test(prNumber)) {
+		throw new Error('pr-number must be a positive integer');
+	}
+
+	const labelsPath = `/issues/${prNumber}/labels`;
+	const previewLabels = new Set();
+	for (let page = 1; ; page++) {
+		const res = await githubApi(`${labelsPath}?per_page=100&page=${page}`);
+		for (const { name } of await res.json()) {
+			if (name === 'temp-deploy' || name === 'temp-deploy-with-auth') {
+				previewLabels.add(name);
+			}
+		}
+		if (!res.headers.get('link')?.includes('rel="next"')) {
+			break;
+		}
+	}
+
+	// Deleting labels during pagination can shift later results.
+	for (const name of previewLabels) {
+		await githubApi(`${labelsPath}/${name}`, { method: 'DELETE' });
+	}
+}
+
 export async function main(argv = process.argv.slice(2)) {
 	const { values: args } = parseArgs({
 		args: argv,
@@ -281,14 +309,16 @@ export async function main(argv = process.argv.slice(2)) {
 			url: { type: 'string' },
 			'deployment-id': { type: 'string' },
 			'app-path': { type: 'string' },
+			'pr-number': { type: 'string' },
 		},
 	});
-	for (const key of ['token', 'repo', 'action', 'environment']) {
+	const action = args['action'];
+	const targetArg = action === 'cleanup-labels' ? 'pr-number' : 'environment';
+	for (const key of ['token', 'repo', 'action', targetArg]) {
 		if (!args[key]) {
 			throw new Error(`Missing required arg: --${key}`);
 		}
 	}
-	const action = args['action'];
 	const githubApi = createGitHubApi(args['token'], args['repo']);
 
 	if (!Object.hasOwn(DEPLOYMENT_ACTIONS, action)) {

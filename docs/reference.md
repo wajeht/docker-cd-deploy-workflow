@@ -18,7 +18,7 @@ Node.js 26 ESM scripts. YAML parsing uses `js-yaml`.
 | `src/image.js` | `deploy.yaml` | Updates a service image tag and digest |
 | `src/preview.js` | Preview workflows | `--action create` prepares a preview; `--action cleanup` removes it and its access rule |
 | `src/git.js` | All deploy workflows | Commits selected files and pushes with rebase/retry |
-| `src/deployment.js` | Preview workflows | `--action request`, `deploy`, or `cleanup` manages GitHub deployments and readiness |
+| `src/deployment.js` | Preview workflows | `--action request`, `deploy`, and `cleanup` manage GitHub deployments and readiness. `--action cleanup-labels --pr-number <number>` removes preview labels. |
 
 Each script exports its functions for tests and runs its CLI only when invoked directly. Tests live beside each module as `<name>.test.js`.
 

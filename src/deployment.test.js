@@ -23,6 +23,7 @@ function createFetchStub(responses) {
 		return {
 			ok: response.ok ?? true,
 			status: response.status ?? 200,
+			headers: new Headers(response.headers),
 			async json() {
 				return response.json ?? {};
 			},
@@ -180,6 +181,64 @@ describe('deployment', function () {
 				body: null,
 			},
 		]);
+	});
+
+	it('removes only preview labels across pages and can be retried', async function (t) {
+		const endpoint = 'https://api.github.com/repos/wajeht/app/issues/465/labels';
+		const fetchStub = createFetchStub([
+			{
+				headers: { link: `<${endpoint}?per_page=100&page=2>; rel="next"` },
+				json: [{ name: 'temp-deploy' }, { name: 'bug' }],
+			},
+			{ json: [{ name: 'temp-deploy-with-auth' }, { name: 'temp-deploy-other' }] },
+			{},
+			{},
+			{ json: [{ name: 'bug' }, { name: 'temp-deploy-other' }] },
+		]);
+		mockFetch(t, fetchStub);
+		const args = [
+			'--token',
+			'token',
+			'--repo',
+			'wajeht/app',
+			'--action',
+			'cleanup-labels',
+			'--pr-number',
+			'465',
+		];
+
+		await main(args);
+		await main(args);
+
+		assert.deepStrictEqual(fetchStub.calls, [
+			{ url: `${endpoint}?per_page=100&page=1`, method: 'GET', body: null },
+			{ url: `${endpoint}?per_page=100&page=2`, method: 'GET', body: null },
+			{ url: `${endpoint}/temp-deploy`, method: 'DELETE', body: null },
+			{ url: `${endpoint}/temp-deploy-with-auth`, method: 'DELETE', body: null },
+			{ url: `${endpoint}?per_page=100&page=1`, method: 'GET', body: null },
+		]);
+	});
+
+	it('rejects invalid PR numbers before requesting labels', async function (t) {
+		mockFetch(t, async function unexpectedRequest() {
+			assert.fail('Invalid PR numbers must not make HTTP requests');
+		});
+
+		await assert.rejects(
+			function () {
+				return main([
+					'--token',
+					'token',
+					'--repo',
+					'wajeht/app',
+					'--action',
+					'cleanup-labels',
+					'--pr-number',
+					'465/labels',
+				]);
+			},
+			{ message: 'pr-number must be a positive integer' },
+		);
 	});
 
 	it('reports GitHub status without exposing upstream response bodies', async function (t) {
